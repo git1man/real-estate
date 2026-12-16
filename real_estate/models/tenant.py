@@ -19,6 +19,20 @@ class Tenant(models.Model):
     notes = fields.Text(string='Notes')
     active = fields.Boolean(string='Active', default=True)
     property_id = fields.Many2one('real_estate.property', string='Property')
+    user_id = fields.Many2one('res.users', string='Related User', index=True)
+    lease_ids = fields.One2many(
+    'real_estate.lease',
+    'tenant_id',
+    string='Leases'
+    )
+    lease_count = fields.Integer(
+    string='Lease Count',
+    compute='_compute_lease_count'
+    )
+    paid_amount=fields.Float(
+    string='Paid Amount',
+    compute='_compute_paid_amount'
+    )
     age = fields.Integer(
         string='Age',
         readonly=True,
@@ -64,5 +78,33 @@ class Tenant(models.Model):
         default['notes'] = 'not villa'
 
         return super().copy(default)
+    
+    @api.depends('lease_ids.state','lease_ids.paid_amount')
+    def _compute_paid_amount(self):
+        for rec in self:
+            active_lease=rec.lease_ids.filtered(lambda l:l.state=='active')
+            rec.paid_amount=sum(active_lease.mapped('paid_amount'))
+
+    @api.onchange('property_type')
+    def _onchange_property_type(self):
+        for rec in self:
+            if rec.property_type:
+              rec.notes = f'Property type is {rec.property_type}'
+
+    @api.depends('lease_ids')
+    def _compute_lease_count(self):
+        for rec in self:
+            rec.lease_count = len(rec.lease_ids)
+
+    def action_view_leases(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': 'Tenant Leases',
+            'res_model': 'real_estate.lease',
+            'view_mode': 'tree,form',
+            'domain': [('tenant_id', '=', self.id)],
+            'target': 'current',
+        }
 
 

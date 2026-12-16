@@ -24,4 +24,23 @@
         parent="menu_real_estate_root"
         action="action_lease"
         sequence="20" />
+
+    <menuitem id="payment_lease"
+        name="payment"
+        parent="menu_real_estate_root"
+        action="action_Lease_payments"
+        sequence="20"
+    />
+    <menuitem id="payment_methods"
+        name="Payment Methods"
+        parent="menu_real_estate_root"
+        action="action_payment_methods"
+        sequence="20"
+    />
+    <menuitem id="maintenance_request"
+        name="Maintenance Requests"
+        parent="menu_real_estate_root"
+        action="action_maintenance_request"
+        sequence="20"
+    />
 </odoo>

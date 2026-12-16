@@ -1,0 +1,36 @@
+<odoo>
+
+    <!-- Payment Method Tree View -->
+    <record id="view_payment_method_tree" model="ir.ui.view">
+        <field name="name">payment.methods.tree</field>
+        <field name="model">payment.methods</field>
+        <field name="arch" type="xml">
+            <tree create="1" edit="1" delete="0">
+                <field name="name"/>
+            </tree>
+        </field>
+    </record>
+
+    <!-- Payment Method Form View -->
+    <record id="view_payment_method_form" model="ir.ui.view">
+        <field name="name">payment.methods.form</field>
+        <field name="model">payment.methods</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <field name="name"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- Payment Method Action -->
+    <record id="action_payment_methods" model="ir.actions.act_window">
+        <field name="name">Payment Methods</field>
+        <field name="res_model">payment.methods</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+
+</odoo>

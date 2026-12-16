@@ -20,7 +20,22 @@
         <field name="model">real_estate.tenant</field>
         <field name="arch" type="xml">
             <form string="Tenant">
+
                 <sheet>
+                    <div class="oe_button_box"
+                        name="button_box"
+                        invisible="not lease_ids">
+                        <button name="action_view_leases"
+                            type="object"
+                            class="oe_stat_button"
+                            icon="fa-file-text">
+
+                            <field name="lease_count"
+                                widget="statinfo"
+                                string="Leases" />
+
+                        </button>
+                    </div>
                     <header>
 
                         <button name="get_tenant_name" string="Get Tenant Name" type="object"
@@ -41,11 +56,21 @@
                             <field name="city" />
                             <field name="active" />
                             <field name="property_type" />
-
+                            <field name="user_id"/>
                         </group>
                         <notebook>
                             <page name="notes" string="Notes">
                                 <field name="notes" />
+                            </page>
+                            <page string="Leases">
+                                <field name="lease_ids">
+                                    <tree create="0" delete="0" edit="0" noopen="1">
+                                        <field name="name" />
+                                        <field name="tenant_id" />
+                                        <field name="start_date" />
+                                        <field name="end_date" />
+                                    </tree>
+                                </field>
                             </page>
                         </notebook>
                     </group>

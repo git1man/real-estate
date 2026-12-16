@@ -1,22 +1,156 @@
-# -*- coding: utf-8 -*-
-# from odoo import http
+from odoo import http
+from odoo.http import request
+from werkzeug.urls import url_quote
+from odoo.addons.portal.controllers.portal import CustomerPortal
 
-
-# class RealEstate(http.Controller):
-#     @http.route('/real_estate/real_estate', auth='public')
-#     def index(self, **kw):
-#         return "Hello, world"
-
-#     @http.route('/real_estate/real_estate/objects', auth='public')
-#     def list(self, **kw):
-#         return http.request.render('real_estate.listing', {
-#             'root': '/real_estate/real_estate',
-#             'objects': http.request.env['real_estate.real_estate'].search([]),
-#         })
-
-#     @http.route('/real_estate/real_estate/objects/<model("real_estate.real_estate"):obj>', auth='public')
-#     def object(self, obj, **kw):
-#         return http.request.render('real_estate.object', {
-#             'object': obj
-#         })
-
+class PropertyController(http.Controller):
+    
+    @http.route('/properties/search', type='http', auth='public', website=True)
+    def search_properties(self):
+        from datetime import date
+        
+        properties = request.env['real_estate.property'].sudo().search([], limit=20)
+        start = date(2024, 5, 1)
+        end = date(2024, 5, 31)
+        
+        # This simulates what happens on a search page
+        results = []
+        for prop in properties:
+            has_overlap = prop.lease_ids.filtered(
+                lambda l: l.state not in ('draft', 'cancelled', 'expired')
+                and l.start_date and l.end_date
+                and l.start_date <= end and l.end_date >= start
+            )
+            available = bool(prop.available and not has_overlap)
+            results.append({
+                'property': prop,
+                'available': available
+            })
+        
+        return request.render('real_estate.property_search_results', {
+            'results': results
+        })
+    
+    @http.route('/properties', type='http', auth='public', website=True)
+    def property_listing(self, **kw):
+        """
+        Main listing page - shows all available properties
+        Real-world: This is your public-facing property search
+        """
+        # Get filter parameters from URL query string
+        property_type = kw.get('property_type')
+        city = kw.get('city')
+        min_price = kw.get('min_price')
+        max_price = kw.get('max_price')
+        bedrooms = kw.get('bedrooms')
+        
+        # Build search domain
+        domain = [('available', '=', True)]
+        
+        if property_type:
+            domain.append(('property_type', '=', property_type))
+        if min_price:
+            domain.append(('price', '>=', float(min_price)))
+        if max_price:
+            domain.append(('price', '<=', float(max_price)))
+        if bedrooms:
+            domain.append(('bedrooms', '>=', int(bedrooms)))
+        
+        # Fetch properties (sudo for public access)
+        Property = request.env['real_estate.property'].sudo()
+        properties = Property.search(domain, order='created_date desc', limit=20)
+        
+        # Get filter options for dropdowns
+        # Map selection values to mock objects for the template
+        property_types_selection = Property._fields['property_type'].selection
+        property_types = [{'id': k, 'name': v} for k, v in property_types_selection]
+        
+        return request.render('real_estate.property_listing_page', {
+            'properties': properties,
+            'property_types': property_types,
+            'search_filters': kw,  # Pass back for selected state
+        })
+    
+    
+    @http.route([
+        '/property/<int:property_id>', 
+        '/property/<int:property_id>/<slug>'
+    ], type='http', auth='public', website=True)
+    def property_detail(self, property_id, slug=None, **kw):
+        """
+        Single property detail page
+        Real-world: Where users see photos, amenities, request viewings
+        """
+        Property = request.env['real_estate.property'].sudo()
+        property_obj = Property.browse(property_id)
+        
+        if not property_obj.exists() or not property_obj.available:
+            return request.redirect('/properties')
+            
+        # Generate correct slug
+        correct_slug = url_quote(property_obj.name.lower().replace(' ', '-'))
+        
+        # Redirect if slug is missing or wrong
+        if slug != correct_slug:
+            return request.redirect(f'/property/{property_id}/{correct_slug}')
+        
+        # Get similar properties (same type, nearby price)
+        similar_domain = [
+            ('id', '!=', property_id),
+            ('available', '=', True),
+            ('property_type', '=', property_obj.property_type),
+            ('price', '>=', property_obj.price * 0.8),
+            ('price', '<=', property_obj.price * 1.2),
+        ]
+        similar_properties = Property.search(similar_domain, limit=4)
+        
+        return request.render('real_estate.property_detail_page', {
+            'property': property_obj,
+            'similar_properties': similar_properties,
+        })
+    
+    
+    @http.route('/property/<int:property_id>/request-viewing', 
+                type='json', auth='public', methods=['POST'], csrf=False)
+    def request_viewing(self, property_id, **kw):
+        """
+        AJAX endpoint for viewing request form
+        Real-world: Captures leads without page reload
+        """
+        try:
+            # Validate input
+            name = kw.get('name')
+            email = kw.get('email')
+            phone = kw.get('phone')
+            preferred_date = kw.get('preferred_date')
+            message = kw.get('message', '')
+            
+            if not all([name, email, phone]):
+                return {'success': False, 'error': 'Missing required fields'}
+            
+            # Create lead in CRM (if module installed)
+            if request.env['ir.module.module'].sudo().search([
+                ('name', '=', 'crm'), ('state', '=', 'installed')
+            ]):
+                request.env['crm.lead'].sudo().create({
+                    'name': f'Property Viewing Request - {property_id}',
+                    'type': 'opportunity',
+                    'partner_name': name,
+                    'email_from': email,
+                    'phone': phone,
+                    'description': f"""
+                        Preferred Date: {preferred_date}
+                        Message: {message}
+                        Property ID: {property_id}
+                    """,
+                })
+            
+            # Send notification email to sales team (if template exists)
+            template = request.env.ref('real_estate.email_template_viewing_request', raise_if_not_found=False)
+            if template:
+                template.sudo().send_mail(property_id, force_send=True)
+            
+            return {'success': True, 'message': 'Request submitted successfully'}
+            
+        except Exception as e:
+            return {'success': False, 'error': str(e)}       

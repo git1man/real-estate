@@ -7,7 +7,10 @@ class Lease(models.Model):
     _description = 'Property Lease Agreement'
     _inherit = ['mail.thread', 'mail.activity.mixin']
 
-    name = fields.Char(string='Lease Reference', required=True, default='New')
+    name = fields.Char(string='Reference',
+        required=True,
+        readonly=True,
+        default='New')
     property_id = fields.Many2one(
         'real_estate.property',
         string='Property',
@@ -23,6 +26,15 @@ class Lease(models.Model):
         tracking=True,
         index=True
     )
+    payment_ids = fields.One2many(
+    'lease.payment',
+    'lease_id',
+    string='Payments'
+    )
+    total_payment = fields.Float(
+    string='Total Payments',
+    compute='_compute_total_payment'
+    )
     notes = fields.Text(string="Notes")
     state = fields.Selection([
         ('draft', 'Draft'),
@@ -36,12 +48,17 @@ class Lease(models.Model):
     monthly_rent = fields.Float(string='Monthly Rent', required=True)
     deposit_paid = fields.Float(string='Deposit Paid')
     created_by=fields.Many2one('res.users', string='Created By')
+    duration_months = fields.Integer(string='Duration (Months)', compute='_compute_duration')
+    paid_amount = fields.Float(string='Paid Amount')
+    is_active = fields.Boolean(
+        string='Currently Active',
+        compute='_compute_is_active'
+    )
 
-    @api.onchange('property_id')
-    def _onchange_property_id(self):
-        """Show the property price as the monthly rent in the form."""
-        if self.property_id:
-            self.monthly_rent = self.property_id.price
+    monthly_revenue = fields.Float(
+        string="Monthly Revenue",
+        compute='_compute_monthly_revenue'
+    )
 
     def make_active(self):
         for record in self:
@@ -93,3 +110,40 @@ class Lease(models.Model):
             )
 
         return super().create(vals_list)
+
+    @api.depends('start_date', 'end_date', 'state')
+    def _compute_is_active(self):
+        """Check if lease is currently active"""
+        today = fields.Date.today()
+        for record in self:
+            if record.state == 'active' and record.start_date and record.end_date:
+                record.is_active = record.start_date <= today <= record.end_date
+            else:
+                record.is_active = False
+
+    @api.onchange('monthly_rent')
+    def _onchange_monthly_rent(self):
+        """Set deposit as one month rent."""
+        if self.monthly_rent and not self.deposit_paid:
+            self.deposit_paid = self.monthly_rent
+
+    @api.depends('start_date', 'end_date')
+    def _compute_duration(self):
+        """Calculate lease duration in months"""
+        for record in self:
+            if record.start_date and record.end_date:
+                duration = record.end_date - record.start_date
+                record.duration_months = int(duration.days / 30)
+            else:
+                record.duration_months = 0
+
+    @api.onchange('property_id')
+    def _onchange_property_id(self):
+        """Show the property price as the monthly rent in the form."""
+        if self.property_id:
+            self.monthly_rent = self.property_id.price
+
+    @api.depends('payment_ids.amount','payment_ids')
+    def _compute_total_payment(self):
+        for rec in self:
+            rec.total_payment = sum(rec.payment_ids.mapped('amount'))
